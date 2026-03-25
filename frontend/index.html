@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta http-equiv="Content-Security-Policy" content="block-all-mixed-content; connect-src 'self' https://nile.trongrid.io https://api.trongrid.io; script-src 'self' 'unsafe-inline' 'unsafe-eval';">
+    <title>My Trae Project</title>
+    <!-- Protect window.tron from read-only getter conflict with TronLink extension -->
+    <script>
+      (function() {
+        try {
+          // Check if window.tron exists with only getter
+          const descriptor = Object.getOwnPropertyDescriptor(window, 'tron');
+          if (descriptor && descriptor.get && !descriptor.set) {
+            // Replace with writable property that stores value
+            let _tronValue = descriptor.get();
+            Object.defineProperty(window, 'tron', {
+              get: function() { return _tronValue; },
+              set: function(v) { _tronValue = v; },
+              configurable: true,
+              enumerable: true
+            });
+            console.log('[tron-protect] window.tron protected');
+          }
+        } catch (e) {
+          console.warn('[tron-protect] failed:', e);
+        }
+      })();
+
+      // Block Sentry requests from Chrome extensions
+      (function() {
+        const originalFetch = window.fetch;
+        window.fetch = function(input, init) {
+          const url = typeof input === 'string' ? input : input?.url;
+          if (url && url.includes('sentry')) {
+            console.log('[sentry-block] Blocked:', url);
+            return new Response(JSON.stringify({ blocked: true }), { status: 200 });
+          }
+          return originalFetch.apply(this, arguments);
+        };
+
+        const originalXHROpen = XMLHttpRequest.prototype.open;
+        XMLHttpRequest.prototype.open = function(method, url) {
+          if (url && url.includes('sentry')) {
+            console.log('[sentry-block] Blocked XHR:', url);
+            this._blocked = true;
+          }
+          return originalXHROpen.apply(this, arguments);
+        };
+
+        const originalXHRSend = XMLHttpRequest.prototype.send;
+        XMLHttpRequest.prototype.send = function(body) {
+          if (this._blocked) {
+            console.log('[sentry-block] Blocked XHR send');
+            this.dispatchEvent(new Event('load'));
+            return;
+          }
+          return originalXHRSend.apply(this, arguments);
+        };
+      })();
+    </script>
+    <script type="module">
+      if (import.meta.hot?.on) {
+        import.meta.hot.on('vite:error', (error) => {
+          if (error.err) {
+            console.error(
+              [error.err.message, error.err.frame].filter(Boolean).join('\n'),
+            )
+          }
+        })
+      }
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
